@@ -120,7 +120,7 @@ el('older').onclick = () => { const i = days.indexOf(current); if (i >= 0 && i <
 el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(days[i - 1]); };
 
 if (window.WizardApp && WizardApp.version === 1) {
-  WizardApp.ready({ name: 'news', version: '0.1.0' });
+  WizardApp.ready({ name: 'news', version: '0.1.1' });
   // Back steps from an older day to the latest day, then leaves (the shell owns the root).
   WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0]); return true; } });
 } else {
