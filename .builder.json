@@ -1,0 +1,6 @@
+{
+  "request": "Keep my Watch list and News: the day's chosen stories with links, the sources I watch, and the Morning Report sections",
+  "template": "hello-wizard",
+  "state": "local_draft",
+  "name": "News"
+}

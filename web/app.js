@@ -1,0 +1,131 @@
+'use strict';
+// News: a read-only view of the day's Watch list and News (the stories the morning report chose) and the sources
+// the collector watches. All text is the owner's data, drawn as DOM text, never as HTML.
+const el = id => document.getElementById(id);
+let days = [], current = '';
+
+function say(text, kind = '') {
+  const s = el('status');
+  s.classList.toggle('wz-sr', !kind);
+  s.textContent = text;
+}
+
+async function get(path) {
+  const r = await fetch(path, { headers: { Accept: 'application/json' } });
+  let body = {};
+  try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(body.error || 'News could not be read. Try again.');
+  return body;
+}
+
+function safeUrl(u) {
+  try { const x = new URL(u); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : ''; } catch (e) { return ''; }
+}
+
+function link(url, label) {
+  const href = safeUrl(url);
+  if (!href) return document.createTextNode('');
+  const a = document.createElement('a');
+  a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'nw-link';
+  a.textContent = label;
+  try { a.title = new URL(href).hostname.replace(/^www\./, ''); } catch (e) {}
+  return a;
+}
+
+function withBold(text, bold) {
+  const frag = document.createDocumentFragment();
+  const i = bold ? text.toLowerCase().indexOf(bold.toLowerCase()) : -1;
+  if (i < 0) { frag.append(text); return frag; }
+  const b = document.createElement('strong'); b.textContent = text.slice(i, i + bold.length);
+  frag.append(text.slice(0, i), b, text.slice(i + bold.length));
+  return frag;
+}
+
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+
+function drawWatch(items) {
+  const list = el('watch'); list.replaceChildren();
+  for (const w of items) {
+    const li = document.createElement('li'); li.className = 'nw-item';
+    const head = document.createElement('div'); head.className = 'nw-src-name'; head.textContent = w.source;
+    const p = document.createElement('p'); p.className = w.verbatim ? 'nw-text nw-quote' : 'nw-text';
+    p.textContent = w.verbatim ? '“' + w.text + '”' : w.text;
+    li.append(head, p);
+    if (w.why) { const why = document.createElement('p'); why.className = 'nw-why'; why.textContent = 'Why it matters: ' + w.why.replace(/\.$/, '') + '.'; li.append(why); }
+    const meta = document.createElement('div'); meta.className = 'nw-meta';
+    meta.append(link(w.url, 'Open ' + (hostOf(w.url) || 'source') + ' ↗'));
+    li.append(meta); list.append(li);
+  }
+  if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing new from your sources.'; list.append(li); }
+  el('watch-n').hidden = !items.length; el('watch-n').textContent = items.length;
+}
+
+function drawNews(items, gap) {
+  const list = el('news'); list.replaceChildren();
+  for (const n of items) {
+    const li = document.createElement('li'); li.className = 'nw-item';
+    const p = document.createElement('p'); p.className = 'nw-text'; p.append(withBold(n.summary, n.bold));
+    const meta = document.createElement('div'); meta.className = 'nw-meta';
+    const s = document.createElement('span'); s.textContent = n.source;
+    meta.append(s, link(n.url, 'Open ↗'));
+    li.append(p, meta); list.append(li);
+  }
+  if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing notable today.'; list.append(li); }
+  el('news-n').hidden = !items.length; el('news-n').textContent = items.length;
+  el('gap').hidden = !gap; el('gap').textContent = gap || '';
+}
+
+function drawSources(src) {
+  for (const [key, id] of [['watch', 'src-watch'], ['news', 'src-news']]) {
+    const ul = el(id); ul.replaceChildren();
+    for (const s of src[key] || []) {
+      const li = document.createElement('li');
+      const href = safeUrl(s.url || '');
+      const chip = document.createElement(href ? 'a' : 'span');
+      chip.className = 'wz-chip nw-chip';
+      if (href) { chip.href = href; chip.target = '_blank'; chip.rel = 'noopener noreferrer'; }
+      chip.textContent = s.name;
+      const kind = document.createElement('small'); kind.textContent = s.kind;
+      chip.append(kind);
+      if (s.note) chip.title = s.note;
+      li.append(chip); ul.append(li);
+    }
+    if (!(src[key] || []).length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Not sent yet.'; ul.append(li); }
+  }
+}
+
+const fmtDay = (d, opts) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, opts);
+
+function draw(day) {
+  days = day.days || []; current = day.date || '';
+  el('empty').hidden = !!day.found;
+  document.querySelector('.nw-cols').hidden = !day.found;
+  el('when').textContent = current ? fmtDay(current, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+  el('day').textContent = current ? fmtDay(current, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const i = days.indexOf(current);
+  el('older').disabled = i < 0 || i >= days.length - 1;
+  el('newer').disabled = i <= 0;
+  drawWatch(day.watch || []); drawNews(day.news || [], day.gap);
+  el('foot').textContent = day.updated ? 'Chosen by your morning report · ' + new Date(day.updated * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + ' · the same stories appear in its Watch list and News.' : '';
+}
+
+async function load(date) {
+  try {
+    const [day, src] = await Promise.all([get('api/day' + (date ? '?date=' + encodeURIComponent(date) : '')), get('api/sources')]);
+    draw(day); drawSources(src); say('');
+  } catch (error) { say(error.message, 'error'); }
+}
+
+el('older').onclick = () => { const i = days.indexOf(current); if (i >= 0 && i < days.length - 1) load(days[i + 1]); };
+el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(days[i - 1]); };
+
+if (window.WizardApp && WizardApp.version === 1) {
+  WizardApp.ready({ name: 'news', version: '0.1.0' });
+  // Back steps from an older day to the latest day, then leaves (the shell owns the root).
+  WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0]); return true; } });
+} else {
+  say('Wizard system functions are unavailable. Open this through Wizard.', 'error');
+}
+
+load('');
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!days.length || current === days[0])) load(''); });

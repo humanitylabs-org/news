@@ -1,0 +1,29 @@
+{
+  "name": "News",
+  "id": "news",
+  "wizard_type": "view",
+  "available": true,
+  "short_desc": "View: your Watch list and News for the day, the stories your morning report chose with their links, and the sources it watches.",
+  "author": "Humanity Labs",
+  "port": 8846,
+  "categories": [
+    "media"
+  ],
+  "description": "The day's Watch list and News with links and the watched sources, stored day by day with a no-repeat memory so a story never shows twice. Serves the Morning Report's Watch list and News sections. Makes no paid or model calls; the owner's morning collection job sends it the chosen stories.",
+  "tipi_version": 1,
+  "version": "0.1.0",
+  "source": "https://github.com/oscarhenrycollins/news",
+  "exposable": false,
+  "supported_architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "created_at": 1793607281102,
+  "updated_at": 1793607281102,
+  "dynamic_config": true,
+  "min_tipi_version": "4.8.0",
+  "uid": 1000,
+  "gid": 1000,
+  "form_fields": [],
+  "no_gui": false
+}

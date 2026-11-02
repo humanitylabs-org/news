@@ -1,0 +1,26 @@
+/* News-specific styles only; type, sections, chips and colours come from wizard-ui.css and the kit variables. */
+.nw-days { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 8px 2px; }
+.nw-when { font-size: 14px; font-weight: 650; color: var(--ink-2); min-width: 0; text-align: center; }
+.nw-step { width: 36px; height: 36px; border-radius: var(--r-pill); background: var(--fill); color: var(--ink); font-size: 20px; line-height: 1; }
+.nw-step:disabled { opacity: .35; cursor: default; }
+.nw-cols { container-type: inline-size; display: grid; gap: 4px; grid-template-columns: 1fr; }
+@container wz-app (min-width: 900px) { .nw-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+.nw-list { list-style: none; margin: 0; padding: 0 8px; display: grid; gap: 10px; }
+.nw-item { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--fill); }
+.nw-src-name { font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 4px; }
+.nw-text { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.nw-text strong { font-weight: 750; }
+.nw-quote { font-size: 14.5px; color: var(--ink); }
+.nw-why { margin: 6px 0 0; font-size: 13px; font-style: italic; line-height: 1.4; color: var(--ink-3); }
+.nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+.nw-link { color: var(--accent); font-weight: 600; text-decoration: none; }
+.nw-link:hover { text-decoration: underline; }
+.nw-none { padding: 6px 4px; color: var(--ink-3); font-size: 14px; }
+.nw-gap { margin: 10px 8px 0; font-size: 13px; font-style: italic; color: var(--ink-3); }
+.nw-src { display: grid; gap: 10px; padding: 0 8px; grid-template-columns: 1fr; }
+@container wz-app (min-width: 700px) { .nw-src { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nw-src h3 { margin: 4px 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.nw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.nw-chip { text-decoration: none; color: var(--ink-2); max-width: 100%; }
+.nw-chip small { font-size: 11px; color: var(--ink-3); }
+.nw-foot { margin: 14px 8px 24px; font-size: 12.5px; color: var(--ink-3); }

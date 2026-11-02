@@ -1,0 +1,171 @@
+"""News app: report sections match the report's old lines, no-repeat memory, retire, box-only writes, MCP."""
+import importlib.util
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(data_dir):
+    os.environ['DATA_DIR'] = data_dir
+    os.environ['PORT'] = '8846'
+    spec = importlib.util.spec_from_file_location('news_server', ROOT / 'app' / 'server.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PIETER = ('My vlog today was fully edited by Claude Code with Opus 5.5! I copied the video clips from my DJI to a folder, '
+          'then opened Claude Code in it and asked it to edit it into a 10 minute vlog')
+WATCH = [
+    {'source': 'Pieter Levels', 'url': 'https://x.com/levelsio/status/2116959423117857026', 'verbatim': True,
+     'text': PIETER, 'why': 'Claude Code doing full video edits mirrors your Defleur Video app workflow.'},
+    {'source': 'Derek Sivers', 'url': 'https://sive.rs/plain', 'verbatim': False,
+     'text': 'Derek Sivers argues plain text files outlast every note app he has tried over twenty years.', 'why': ''},
+]
+NEWS = [
+    {'source': 'X/Polymarket', 'url': 'https://x.com/Polymarket/status/2116912435281949001', 'bold': 'banned Claude Code',
+     'summary': 'Polymarket reports Anthropic has banned Claude Code from recreating existing video games after a viral reverse-engineering trend.'},
+    {'source': 'Hacker News', 'url': 'https://jetstream.security/insights/brazilian-court/', 'bold': 'sanctioned lawyers',
+     'summary': 'A Brazilian court sanctioned lawyers for hiding a prompt injection in a court filing.'},
+]
+EXPECTED_WATCH = [
+    f'- **Pieter Levels:** “{PIETER}” [source](https://x.com/levelsio/status/2116959423117857026)',
+    '  _Why it matters: Claude Code doing full video edits mirrors your Defleur Video app workflow._',
+    '- **Derek Sivers:** Derek Sivers argues plain text files outlast every note app he has tried over twenty years. [source](https://sive.rs/plain)',
+]
+EXPECTED_NEWS = [
+    '- Polymarket reports Anthropic has **banned Claude Code** from recreating existing video games after a viral reverse-engineering trend. (X/Polymarket) [source](https://x.com/Polymarket/status/2116912435281949001)',
+    '- A Brazilian court **sanctioned lawyers** for hiding a prompt injection in a court filing. (Hacker News) [source](https://jetstream.security/insights/brazilian-court/)',
+    '',
+    '_Scan gaps: UnHerd did not respond._',
+]
+
+
+class NewsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.m = load(cls.tmp.name)
+        cls.srv = ThreadingHTTPServer(('127.0.0.1', 0), cls.m.Handler)
+        cls.port = cls.srv.server_address[1]
+        cls.m.TRUSTED_HOSTS.add(f'127.0.0.1:{cls.port}')
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.tmp.cleanup()
+
+    def setUp(self):
+        for p in Path(self.tmp.name).rglob('*.json'):
+            p.unlink()
+
+    def call(self, path, body=None, headers=None):
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', method='GET' if body is None else 'POST',
+                                     data=None if body is None else json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json', **(headers or {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b'{}')
+
+    def ingest(self, day='2026-11-02', watch=WATCH, news=NEWS, status=None):
+        return self.call('/api/ingest', {'date': day, 'watch': watch, 'news': news,
+                                         'news_status': status if status is not None else {'X': 'ok', 'UnHerd': 'failed'},
+                                         'sources': {'watch': [{'name': 'Pieter Levels', 'kind': 'x', 'url': 'https://x.com/levelsio'}],
+                                                     'news': [{'name': 'Hacker News', 'kind': 'feed', 'url': 'https://hnrss.org/frontpage'}]}})
+
+    def test_quiet_day_is_empty(self):
+        code, d = self.call('/api/report?date=2026-11-02&tz=Asia/Bangkok')
+        self.assertEqual((code, d['report'], d['sections']), (200, 1, []))
+
+    def test_sections_match_the_reports_old_lines(self):
+        self.assertEqual(self.ingest()[0], 200)
+        code, d = self.call('/news/api/report?date=2026-11-02&tz=Asia/Bangkok')
+        self.assertEqual(code, 200)
+        w, n = d['sections']
+        self.assertEqual((w['id'], w['title'], w['order'], n['id'], n['title'], n['order']),
+                         ('news.watch', 'Watch list', 30, 'news.headlines', 'News', 31))
+        self.assertEqual(w['lines'], EXPECTED_WATCH)
+        self.assertEqual(n['lines'], EXPECTED_NEWS)
+        self.assertTrue(w['final'] and not w['wait'] and w['link'] == '/news/')
+
+    def test_empty_lanes_say_so(self):
+        self.ingest(watch=[], news=[], status={'X': 'ok'})
+        _, d = self.call('/api/report?date=2026-11-02')
+        self.assertEqual([s['lines'] for s in d['sections']], [['Nothing new from your sources.'], ['Nothing notable today.']])
+        self.ingest(watch=[], news=[], status={'X': 'no-allowance'})
+        _, d = self.call('/api/report?date=2026-11-02')
+        self.assertIn('X is off', d['sections'][1]['lines'][-1])
+
+    def test_no_repeat_across_days_and_freshness(self):
+        self.ingest('2026-11-01')
+        repeat = dict(NEWS[0], url='https://x.com/Polymarket/status/2116912435281949001?s=20')
+        code, out = self.ingest('2026-11-02', watch=[], news=[repeat, dict(NEWS[1], url='https://example.org/other',
+                                                                            summary='A totally different story about a ferry rescue near Bergen today.', bold='')])
+        self.assertEqual((out['news'], out['dropped']), (1, 1))
+        _, f = self.call('/api/freshness?exclude=2026-11-02')
+        self.assertIn('https://x.com/i/status/2116912435281949001', f['urls'])
+        self.assertNotIn('https://example.org/other', f['urls'])
+        _, f = self.call('/api/freshness?exclude=2026-11-01')
+        self.assertNotIn('https://x.com/i/status/2116912435281949001', f['urls'])
+        # Re-sending the same day replaces it (the report may render twice); it does not count as a repeat.
+        self.assertEqual(self.ingest('2026-11-01')[1]['dropped'], 0)
+
+    def test_history_import_counts_as_shown(self):
+        code, out = self.call('/api/history', {'days': {'2026-10-20': ['- **Tim Ferriss:** Tim Ferriss published a new episode [source](https://tim.blog/2026/10/20/ep)', 'not a story']}})
+        self.assertEqual((code, out['days']), (200, 1))
+        _, f = self.call('/api/freshness')
+        self.assertIn('https://tim.blog/2026/10/20/ep', f['urls'])
+
+    def test_retire_url_and_topic_hide_served_items(self):
+        self.ingest()
+        self.call('/api/retire', {'url': 'https://sive.rs/plain?utm_source=x'})
+        self.call('/api/retire', {'source': 'Hacker News', 'terms': ['Brazilian', 'court', 'lawyers']})
+        _, d = self.call('/api/report?date=2026-11-02')
+        text = '\n'.join(d['sections'][0]['lines'] + d['sections'][1]['lines'])
+        self.assertNotIn('Derek Sivers', text)
+        self.assertNotIn('Brazilian', text)
+        self.assertIn('Pieter Levels', text)
+        _, f = self.call('/api/freshness')
+        self.assertIn({'source': 'Hacker News', 'all_terms': ['brazilian', 'court', 'lawyers']}, f['retired_topics'])
+
+    def test_writes_are_box_only_and_checked(self):
+        self.assertEqual(self.call('/api/ingest', {'date': '2026-11-02', 'watch': [], 'news': []},
+                                   {'Origin': f'http://127.0.0.1:{self.port}'})[0], 403)
+        self.assertEqual(self.call('/api/retire', {'url': 'https://a.example/'}, {'X-Forwarded-For': '100.1.2.3'})[0], 403)
+        self.assertEqual(self.call('/api/ingest', {'date': 'bad', 'watch': [], 'news': []})[0], 400)
+        self.assertEqual(self.call('/api/ingest', {'date': '2026-11-02', 'watch': [{'source': 'x', 'url': 'javascript:1', 'verbatim': False, 'text': 't'}], 'news': []})[0], 400)
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}/api/report', headers={'Host': 'evil.example'})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(e.exception.code, 403)
+
+    def test_view_api_sources_and_mcp(self):
+        self.ingest()
+        _, day = self.call('/api/day')
+        self.assertEqual((day['date'], day['found'], len(day['watch']), day['gap']), ('2026-11-02', True, 2, 'Scan gaps: UnHerd did not respond.'))
+        _, src = self.call('/api/sources')
+        self.assertEqual(src['watch'][0]['name'], 'Pieter Levels')
+        _, tools = self.call('/mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
+        self.assertEqual({t['name'] for t in tools['result']['tools']}, {'news_today', 'news_sources', 'news_retire', 'news_status'})
+        _, r = self.call('/mcp', {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'news_today', 'arguments': {'date': '2026-11-02'}}})
+        self.assertEqual(r['result']['structuredContent']['news'][0]['source'], 'X/Polymarket')
+        _, r = self.call('/mcp', {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'news_retire', 'arguments': {}}})
+        self.assertTrue(r['result']['isError'])
+        self.assertEqual(self.call('/mcp', {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/list'}, {'Tailscale-User-Login': 'x'})[0], 403)
+        code, h = self.call('/healthz')
+        self.assertEqual((code, h['app']), (200, 'news'))
+
+
+if __name__ == '__main__':
+    unittest.main()
