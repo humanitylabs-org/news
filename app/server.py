@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent if '__file__' in globals() else Path(os.environ.get('APP_ROOT', '.')).resolve()
 DATA = Path(os.environ.get('DATA_DIR', ROOT / '.data'))
 APP_ID = 'news'
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 PORT = int(os.environ.get('PORT', '8846'))
 PREFIX = '/' + APP_ID
 LINK = PREFIX + '/'

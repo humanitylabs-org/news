@@ -57,7 +57,6 @@ function drawWatch(items) {
     li.append(meta); list.append(li);
   }
   if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing new from your sources.'; list.append(li); }
-  el('watch-n').hidden = !items.length; el('watch-n').textContent = items.length;
 }
 
 function drawNews(items, gap) {
@@ -71,7 +70,6 @@ function drawNews(items, gap) {
     li.append(p, meta); list.append(li);
   }
   if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing notable today.'; list.append(li); }
-  el('news-n').hidden = !items.length; el('news-n').textContent = items.length;
   el('gap').hidden = !gap; el('gap').textContent = gap || '';
 }
 
@@ -95,10 +93,27 @@ function drawSources(src) {
 }
 
 const fmtDay = (d, opts) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, opts);
+const isoLocal = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+function dayLabel(d) {
+  const now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+  const short = fmtDay(d, { day: 'numeric', month: 'short' });
+  if (d === isoLocal(now)) return 'Today · ' + short;
+  if (d === isoLocal(y)) return 'Yesterday · ' + short;
+  return fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short', ...(d.slice(0, 4) !== String(now.getFullYear()) ? { year: 'numeric' } : {}) });
+}
+function fillPicker() {
+  const pick = el('pick');
+  pick.replaceChildren(...(days.includes(current) || !current ? days : [current, ...days]).map((d) => {
+    const o = document.createElement('option'); o.value = d; o.textContent = dayLabel(d); return o;
+  }));
+  pick.value = current;
+}
 
 function draw(day) {
   days = day.days || []; current = day.date || '';
   el('empty').hidden = !!day.found;
+  document.querySelector('.nw-bar').hidden = !days.length;
+  fillPicker();
   document.querySelector('.nw-cols').hidden = !day.found;
   el('when').textContent = current ? fmtDay(current, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
   el('day').textContent = current ? fmtDay(current, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
@@ -106,23 +121,25 @@ function draw(day) {
   el('older').disabled = i < 0 || i >= days.length - 1;
   el('newer').disabled = i <= 0;
   drawWatch(day.watch || []); drawNews(day.news || [], day.gap);
-  el('foot').textContent = day.updated ? 'Chosen by your morning report · ' + new Date(day.updated * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) + ' · the same stories appear in its Watch list and News.' : '';
+  el('foot').textContent = day.updated ? 'Updated ' + new Date(day.updated * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
-async function load(date) {
+async function load(date, top = false) {
   try {
     const [day, src] = await Promise.all([get('api/day' + (date ? '?date=' + encodeURIComponent(date) : '')), get('api/sources')]);
     draw(day); drawSources(src); say('');
+    if (top) document.querySelector('.wz-scroll').scrollTop = 0;
   } catch (error) { say(error.message, 'error'); }
 }
 
-el('older').onclick = () => { const i = days.indexOf(current); if (i >= 0 && i < days.length - 1) load(days[i + 1]); };
-el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(days[i - 1]); };
+el('older').onclick = () => { const i = days.indexOf(current); if (i >= 0 && i < days.length - 1) load(days[i + 1], true); };
+el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(days[i - 1], true); };
+el('pick').onchange = (e) => load(e.target.value, true);
 
 if (window.WizardApp && WizardApp.version === 1) {
-  WizardApp.ready({ name: 'news', version: '0.1.1' });
+  WizardApp.ready({ name: 'news', version: '0.1.2' });
   // Back steps from an older day to the latest day, then leaves (the shell owns the root).
-  WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0]); return true; } });
+  WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0], true); return true; } });
 } else {
   say('Wizard system functions are unavailable. Open this through Wizard.', 'error');
 }
