@@ -4,7 +4,7 @@ id: news
 name: News
 type: view
 category: app
-version: 0.1.1
+version: 0.1.2
 summary: Your Watch list and News for the day, the stories your morning report chose with their links, and the sources it watches.
 tags: [data]
 license: GPL-3.0-only

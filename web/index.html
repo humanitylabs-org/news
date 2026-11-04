@@ -17,19 +17,20 @@
 <body>
   <div class="wz-app">
     <header class="wz-head"><h1>News</h1><p id="day"></p></header>
+    <nav class="wz-bar nw-bar" aria-label="Day" hidden>
+      <button id="older" class="nw-step" type="button" aria-label="Earlier day" title="Earlier day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <label class="nw-pick"><span class="wz-sr">Day</span><select id="pick" aria-label="Day"></select></label>
+      <button id="newer" class="nw-step" type="button" aria-label="Later day" title="Later day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </nav>
     <main class="wz-scroll">
-      <nav class="nw-days" aria-label="Day">
-        <button id="older" class="nw-step" type="button" aria-label="Older day">‹</button>
-        <span id="when" class="nw-when"></span>
-        <button id="newer" class="nw-step" type="button" aria-label="Newer day">›</button>
-      </nav>
+      <span id="when" class="wz-sr"></span>
       <div class="nw-cols">
         <section class="wz-sec" aria-labelledby="watch-h">
-          <h2 class="wz-sec-h" id="watch-h">Watch list <span id="watch-n" class="wz-count" hidden></span></h2>
+          <h2 class="wz-sec-h" id="watch-h">Watch list</h2>
           <ol id="watch" class="nw-list"></ol>
         </section>
         <section class="wz-sec" aria-labelledby="news-h">
-          <h2 class="wz-sec-h" id="news-h">News <span id="news-n" class="wz-count" hidden></span></h2>
+          <h2 class="wz-sec-h" id="news-h">News</h2>
           <ol id="news" class="nw-list"></ol>
           <p id="gap" class="nw-gap" hidden></p>
         </section>
