@@ -9,7 +9,9 @@ being watched; also the Morning Report's Watch list and News sections (`GET /api
   forwarded headers). News adds no paid or model calls.
 - News owns the stored days, the no-repeat memory (`GET /api/freshness?exclude=<day>`: every story URL and topic shown
   on other days) and the retired stories (`POST /api/retire`, MCP `news_retire`).
-- Screen: read-only; the day's items with links, older days, and the watched sources.
+- Screen: read-only; the day's items with links, older days, and the watched sources. **Reply** on a story opens an
+  unsent main Chats draft with it attached (`WizardApp.nav.openContextDraft`, payload in each `/api/day` item's
+  `reply`); the app never sends anything.
 
 Run locally: `DATA_DIR=/tmp/news PORT=8846 BIND=127.0.0.1 python3 app/server.py`. Tests: `python3 -m unittest discover -s tests`.
 Package: `python3 tools/package.py` then `wam check .`.

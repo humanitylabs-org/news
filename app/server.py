@@ -19,6 +19,7 @@ This app never calls a paid service and never runs a model. The host gateway own
 stays loopback.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -32,7 +33,7 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent if '__file__' in globals() else Path(os.environ.get('APP_ROOT', '.')).resolve()
 DATA = Path(os.environ.get('DATA_DIR', ROOT / '.data'))
 APP_ID = 'news'
-VERSION = '0.1.2'
+VERSION = '0.1.3'
 PORT = int(os.environ.get('PORT', '8846'))
 PREFIX = '/' + APP_ID
 LINK = PREFIX + '/'
@@ -250,13 +251,44 @@ def report(args):
     return out
 
 
-def day_view(args):
+def _clip(text, limit):
+    text = clean_spaces(text)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
+def reply_context(day, kind, item):
+    """One story as reference data for a Chats draft (Reply on the screen). Nothing is sent by the app."""
+    sid = hashlib.sha1(story_url(item.get('url') or '').encode()).hexdigest()[:10]
+    d = dt.date.fromisoformat(day)
+    when = f"{d:%a} {d.day} {d:%b %Y}"
+    if kind == 'watch':
+        body = item.get('text') or ''
+        lines = [f"News app, Watch list item from {when} (id {day}-watch-{sid}).",
+                 f"Source: {item.get('source')}",
+                 ('Their words: “' + _clip(body, 3000) + '”') if item.get('verbatim') else 'Summary: ' + _clip(body, 3000)]
+        if item.get('why'):
+            lines.append('Why it matters (from the morning report): ' + _clip(item['why'], 400))
+    else:
+        body = item.get('summary') or ''
+        lines = [f"News app, News headline from {when} (id {day}-news-{sid}).",
+                 f"Source: {item.get('source')}", 'Summary: ' + _clip(body, 1000)]
+        if item.get('bold'):
+            lines.append('Key point: ' + item['bold'])
+    lines.append('Link: ' + (item.get('url') or ''))
+    short = _clip(f"{item.get('source')}: {body}", 80)
+    return {'id': f'{day}-{kind}-{sid}', 'title': f'News: {short}'[:200], 'message': '\n'.join(lines)[:32000]}
+
+
+def day_view(args, reply=False):
     days = stored_days()
     day = iso_day(args['date']) if args.get('date') else (days[0] if days else '')
     rec = _read(day_file(day), None) if day else None
     if not rec:
         return {'date': day, 'days': days, 'found': False, 'watch': [], 'news': [], 'gap': '', 'updated': None}
     watch, news = served(rec)
+    if reply:  # the screen's Reply button needs each story's draft ready before the tap (no fetch in the click)
+        watch = [{**x, 'reply': reply_context(day, 'watch', x)} for x in watch]
+        news = [{**x, 'reply': reply_context(day, 'news', x)} for x in news]
     return {'date': day, 'days': days, 'found': True, 'watch': watch, 'news': news,
             'gap': gap_line(rec.get('news_status') or {}), 'news_status': rec.get('news_status') or {},
             'candidates': rec.get('candidates') or {}, 'updated': rec.get('updated'), 'final': bool(rec.get('final', True))}
@@ -524,7 +556,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/report':
                 return self.send(200, report(query))
             if path in ('/api/day', '/api/today'):
-                return self.send(200, day_view(query))
+                return self.send(200, day_view(query, reply=True))
             if path == '/api/sources':
                 return self.send(200, sources())
             if path == '/api/status':

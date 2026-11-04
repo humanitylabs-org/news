@@ -1,6 +1,8 @@
 'use strict';
 // News: a read-only view of the day's Watch list and News (the stories the morning report chose) and the sources
 // the collector watches. All text is the owner's data, drawn as DOM text, never as HTML.
+// Reply on a story opens an unsent main Chats draft with that story attached (WizardApp.nav.openContextDraft);
+// this app never sends anything.
 const el = id => document.getElementById(id);
 let days = [], current = '';
 
@@ -41,6 +43,26 @@ function withBold(text, bold) {
   return frag;
 }
 
+const canReply = () => typeof window.WizardApp?.nav?.openContextDraft === 'function';
+
+// The draft payload comes with the day (api/day), so the tap calls the shell synchronously (user activation).
+function replyButton(ctx) {
+  if (!ctx || !canReply()) return document.createTextNode('');
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'wz-button secondary nw-reply'; b.textContent = 'Reply';
+  b.title = 'Start a chat with your agent about this story';
+  b.onclick = () => {
+    try {
+      const receipt = WizardApp.nav.openContextDraft(ctx);
+      if (receipt?.kind !== 'unsent-draft' || receipt.sent !== false) throw new Error('Could not confirm an unsent draft. Nothing was sent.');
+      say('Draft opened in Chats with this item attached. Nothing sent.', 'info');
+    } catch (e) {
+      say(e.message === 'Context draft unavailable' ? 'Reload Wizard (refresh the whole page) to turn on Reply. Nothing sent.' : (e.message || 'Could not open Chats. Nothing sent.'), 'error');
+    }
+  };
+  return b;
+}
+
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
 function drawWatch(items) {
@@ -53,7 +75,7 @@ function drawWatch(items) {
     li.append(head, p);
     if (w.why) { const why = document.createElement('p'); why.className = 'nw-why'; why.textContent = 'Why it matters: ' + w.why.replace(/\.$/, '') + '.'; li.append(why); }
     const meta = document.createElement('div'); meta.className = 'nw-meta';
-    meta.append(link(w.url, 'Open ' + (hostOf(w.url) || 'source') + ' ↗'));
+    meta.append(link(w.url, 'Open ' + (hostOf(w.url) || 'source') + ' ↗'), replyButton(w.reply));
     li.append(meta); list.append(li);
   }
   if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing new from your sources.'; list.append(li); }
@@ -66,7 +88,7 @@ function drawNews(items, gap) {
     const p = document.createElement('p'); p.className = 'nw-text'; p.append(withBold(n.summary, n.bold));
     const meta = document.createElement('div'); meta.className = 'nw-meta';
     const s = document.createElement('span'); s.textContent = n.source;
-    meta.append(s, link(n.url, 'Open ↗'));
+    meta.append(s, link(n.url, 'Open ↗'), replyButton(n.reply));
     li.append(p, meta); list.append(li);
   }
   if (!items.length) { const li = document.createElement('li'); li.className = 'nw-none'; li.textContent = 'Nothing notable today.'; list.append(li); }
@@ -137,7 +159,7 @@ el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(d
 el('pick').onchange = (e) => load(e.target.value, true);
 
 if (window.WizardApp && WizardApp.version === 1) {
-  WizardApp.ready({ name: 'news', version: '0.1.2' });
+  WizardApp.ready({ name: 'news', version: '0.1.3' });
   // Back steps from an older day to the latest day, then leaves (the shell owns the root).
   WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0], true); return true; } });
 } else {

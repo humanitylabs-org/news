@@ -18,27 +18,30 @@ html[data-presentation="immersive"] .nw-bar { padding-top: calc(var(--wz-space-2
 @container wz-app (min-width: 900px) { .nw-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
 .nw-list { list-style: none; margin: 0; padding: 0 8px; display: grid; gap: 10px; }
 .nw-item { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--fill); }
-.nw-src-name { font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 4px; }
-.nw-text { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.nw-src-name { font-size: 0.75rem; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 4px; }
+.nw-text { margin: 0; font-size: 0.9375rem; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
 .nw-text strong { font-weight: 750; }
-.nw-quote { font-size: 14.5px; color: var(--ink); }
-.nw-why { margin: 6px 0 0; font-size: 13px; font-style: italic; line-height: 1.4; color: var(--ink-3); }
-.nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
+.nw-quote { font-size: 0.9062rem; color: var(--ink); }
+.nw-why { margin: 6px 0 0; font-size: 0.8125rem; font-style: italic; line-height: 1.4; color: var(--ink-3); }
+.nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 0.78125rem; color: var(--ink-3); }
 .nw-link { color: var(--accent); font-weight: 600; text-decoration: none; }
 .nw-link:hover { text-decoration: underline; }
-.nw-none { padding: 6px 4px; color: var(--ink-3); font-size: 14px; }
-.nw-gap { margin: 10px 8px 0; font-size: 13px; font-style: italic; color: var(--ink-3); }
+/* Reply: the kit's secondary button, compact beside the links on desktop, thumb-sized on touch (below). */
+.nw-reply { margin-left: auto; min-height: 30px; padding: 3px 12px; font-size: inherit; }
+.nw-none { padding: 6px 4px; color: var(--ink-3); font-size: 0.875rem; }
+.nw-gap { margin: 10px 8px 0; font-size: 0.8125rem; font-style: italic; color: var(--ink-3); }
 .nw-src { display: grid; gap: 10px; padding: 0 8px; grid-template-columns: 1fr; }
 @container wz-app (min-width: 700px) { .nw-src { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.nw-src h3 { margin: 4px 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.nw-src h3 { margin: 4px 0 8px; font-size: 0.8125rem; font-weight: 700; color: var(--ink-2); }
 .nw-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .nw-chip { text-decoration: none; color: var(--ink-2); max-width: 100%; }
-.nw-chip small { font-size: 11px; color: var(--ink-3); }
-.nw-foot { margin: 14px 8px 24px; font-size: 12.5px; color: var(--ink-3); }
+.nw-chip small { font-size: 0.6875rem; color: var(--ink-3); }
+.nw-foot { margin: 14px 8px 24px; font-size: 0.78125rem; color: var(--ink-3); }
 @container wz-app (min-width: 900px) { .nw-cols > .wz-sec + .wz-sec { border-top: 0; } }
 /* Touch screens: links and source chips get thumb-sized targets; desktop keeps them small. */
 @media (pointer: coarse) {
   .nw-meta { margin-top: 2px; }
   .nw-link { display: inline-flex; align-items: center; min-height: var(--wz-target, 44px); }
   .nw-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wz-target, 44px); }
+  .nw-reply { min-height: var(--wz-target, 44px); padding: 8px 16px; font-size: 1.1em; }
 }
