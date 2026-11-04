@@ -166,6 +166,34 @@ class NewsTests(unittest.TestCase):
         code, h = self.call('/healthz')
         self.assertEqual((code, h['app']), (200, 'news'))
 
+    def test_reply_context_rides_with_each_story(self):
+        """Reply on the screen opens a Chats draft synchronously, so /api/day carries each story's draft payload."""
+        import re
+        self.ingest()
+        _, day = self.call('/api/day?date=2026-11-02')
+        w, n = day['watch'][0]['reply'], day['news'][0]['reply']
+        for r in (w, n, day['watch'][1]['reply'], day['news'][1]['reply']):
+            self.assertRegex(r['id'], r'^[A-Za-z0-9_-]{1,128}$')
+            self.assertLessEqual(len(r['title']), 1000)
+            self.assertLessEqual(len(r['message']), 32000)
+            self.assertTrue(r['title'].startswith('News: '))
+            self.assertNotIn('news:', r['id'])  # the shell adds the app prefix itself
+        self.assertTrue(w['id'].startswith('2026-11-02-watch-') and n['id'].startswith('2026-11-02-news-'))
+        self.assertIn('Watch list item from Mon 2 Nov 2026', w['message'])
+        self.assertIn('Source: Pieter Levels', w['message'])
+        self.assertIn('Their words: “My vlog today', w['message'])
+        self.assertIn('Why it matters (from the morning report): Claude Code doing full video edits', w['message'])
+        self.assertIn('Link: https://x.com/levelsio/status/2116959423117857026', w['message'])
+        self.assertIn('News headline from Mon 2 Nov 2026', n['message'])
+        self.assertIn('Key point: banned Claude Code', n['message'])
+        self.assertIn('Summary: Derek Sivers argues', day['watch'][1]['reply']['message'])
+        self.assertEqual(len({w['id'], n['id'], day['watch'][1]['reply']['id'], day['news'][1]['reply']['id']}), 4)
+        # Same story, same id on every read; the agent's MCP read and the report stay unchanged.
+        self.assertEqual(self.call('/api/day?date=2026-11-02')[1]['watch'][0]['reply'], w)
+        _, r = self.call('/mcp', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'news_today', 'arguments': {'date': '2026-11-02'}}})
+        self.assertNotIn('reply', r['result']['structuredContent']['watch'][0])
+        self.assertTrue(re.fullmatch(r'News: .{1,80}', w['title']))
+
 
 if __name__ == '__main__':
     unittest.main()

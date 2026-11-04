@@ -26,6 +26,8 @@ html[data-presentation="immersive"] .nw-bar { padding-top: calc(var(--wz-space-2
 .nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12.5px; color: var(--ink-3); }
 .nw-link { color: var(--accent); font-weight: 600; text-decoration: none; }
 .nw-link:hover { text-decoration: underline; }
+/* Reply: the kit's secondary button, compact beside the links on desktop, thumb-sized on touch (below). */
+.nw-reply { margin-left: auto; min-height: 30px; padding: 3px 12px; font-size: inherit; }
 .nw-none { padding: 6px 4px; color: var(--ink-3); font-size: 14px; }
 .nw-gap { margin: 10px 8px 0; font-size: 13px; font-style: italic; color: var(--ink-3); }
 .nw-src { display: grid; gap: 10px; padding: 0 8px; grid-template-columns: 1fr; }
@@ -41,4 +43,5 @@ html[data-presentation="immersive"] .nw-bar { padding-top: calc(var(--wz-space-2
   .nw-meta { margin-top: 2px; }
   .nw-link { display: inline-flex; align-items: center; min-height: var(--wz-target, 44px); }
   .nw-chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wz-target, 44px); }
+  .nw-reply { min-height: var(--wz-target, 44px); padding: 8px 16px; font-size: 1.1em; }
 }
