@@ -10,8 +10,8 @@
     "media"
   ],
   "description": "The day's Watch list and News with links and the watched sources, stored day by day with a no-repeat memory so a story never shows twice. Serves the Morning Report's Watch list and News sections. Makes no paid or model calls; the owner's morning collection job sends it the chosen stories.",
-  "tipi_version": 4,
-  "version": "0.1.3",
+  "tipi_version": 5,
+  "version": "0.1.4",
   "source": "https://github.com/oscarhenrycollins/news",
   "exposable": false,
   "supported_architectures": [
@@ -19,7 +19,7 @@
     "arm64"
   ],
   "created_at": 1793607281102,
-  "updated_at": 1793790634770,
+  "updated_at": 1794360226623,
   "dynamic_config": true,
   "min_tipi_version": "4.8.0",
   "uid": 1000,
