@@ -24,7 +24,7 @@ html[data-presentation="immersive"] .nw-bar { padding-top: calc(var(--wz-space-2
 .nw-quote { font-size: 0.9062rem; color: var(--ink); }
 .nw-why { margin: 6px 0 0; font-size: 0.8125rem; font-style: italic; line-height: 1.4; color: var(--ink-3); }
 .nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 0.78125rem; color: var(--ink-3); }
-/* X posts as cards (switch x-cards): 1px soft border, 12px radius, 12px padding; the quoted post nested and smaller. */
+/* X posts as cards (news#5): 1px soft border, 12px radius, 12px padding; the quoted post nested and smaller. */
 .nw-x { margin: 4px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); min-width: 0; }
 .nw-x-quote { margin-top: 10px; padding: 10px; font-size: 0.875rem; }
 .nw-x-head { display: flex; align-items: center; gap: 8px; min-width: 0; }

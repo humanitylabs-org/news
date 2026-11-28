@@ -71,6 +71,7 @@ class NewsTests(unittest.TestCase):
         shutil.rmtree(Path(self.tmp.name) / 'media', ignore_errors=True)
         later = self.m.fetch_media_later
         self.addCleanup(setattr, self.m, 'fetch_media_later', later)
+        self.m.fetch_media_later = lambda srcs: None  # no network in tests
 
     def call(self, path, body=None, headers=None):
         req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', method='GET' if body is None else 'POST',
@@ -198,7 +199,7 @@ class NewsTests(unittest.TestCase):
         self.assertNotIn('reply', r['result']['structuredContent']['watch'][0])
         self.assertTrue(re.fullmatch(r'News: .{1,80}', w['title']))
 
-    # ---- X posts as cards (switch x-cards, news#5)
+    # ---- X posts as cards (news#5; always on since the x-cards switch was removed)
     POST = {'name': 'Teknium', 'handle': 'Teknium', 'avatar': 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
             'url': 'https://x.com/Teknium/status/2116959423117857026', 'date': '2026-11-27T18:10:06Z',
             'text': 'First line\n\nSecond line https://example.org/x', 'extra': 'dropped',
@@ -210,9 +211,6 @@ class NewsTests(unittest.TestCase):
 
     def x_watch(self, post=None):
         return [dict(WATCH[0], text='First line Second line ↳ Alex C. (@alexc): quoted text', post=post or self.POST), WATCH[1]]
-
-    def switch(self, on):
-        (Path(self.tmp.name) / 'switches.json').write_text(json.dumps({'x-cards': on}))
 
     def test_post_is_kept_checked_and_capped(self):
         self.assertEqual(self.ingest(watch=self.x_watch())[0], 200)
@@ -232,28 +230,28 @@ class NewsTests(unittest.TestCase):
         rec = json.loads((Path(self.tmp.name) / 'days' / '2026-11-02.json').read_text())
         self.assertFalse(any('post' in w for w in rec['watch']))
 
-    def test_switch_off_changes_nothing(self):
-        self.ingest()
-        _, before = self.call('/api/report?date=2026-11-02')
-        _, day_before = self.call('/api/day?date=2026-11-02')
-        self.ingest(watch=[dict(w, post=self.POST) if i == 0 else w for i, w in enumerate(WATCH)])
-        _, after = self.call('/api/report?date=2026-11-02')
-        _, day = self.call('/api/day?date=2026-11-02')
-        self.assertEqual([{k: v for k, v in s.items() if k != 'updated'} for s in after['sections']],
-                         [{k: v for k, v in s.items() if k != 'updated'} for s in before['sections']])
-        self.assertNotIn('card', after['sections'][0])
-        self.assertNotIn('post', day['watch'][0])
-        self.assertNotIn('x_cards', day)
-        self.assertEqual(day['watch'], day_before['watch'])
-        sha = self.m.media_sha(self.POST['avatar'])
-        self.assertEqual(self.call('/api/media/' + sha)[0], 404)
-        self.assertFalse(list((Path(self.tmp.name) / 'media').glob('*.type')))
+    def test_no_switch_left_and_stale_value_is_cleared(self):
+        _, doc = self.call('/api/switches', headers={'Host': 'x.example.ts.net', 'Origin': 'https://x.example.ts.net',
+                                                     'X-Wizard-Switch': '1', 'Tailscale-User-Login': 'o@example.com'})
+        self.assertEqual((doc['contract'], doc['switches']), ('wizard.app-switches/1', []))
+        f = Path(self.tmp.name) / 'switches.json'
+        f.write_text(json.dumps({'x-cards': False, 'other': True}))
+        self.m.drop_retired_switches()
+        self.assertEqual(json.loads(f.read_text()), {'other': True})
 
-    def test_switch_on_sends_card_with_local_images_and_same_lines(self):
+    def test_items_without_post_change_nothing(self):
+        self.ingest()
+        _, rep = self.call('/api/report?date=2026-11-02')
+        self.assertNotIn('card', rep['sections'][0])
+        _, day = self.call('/api/day?date=2026-11-02')
+        self.assertNotIn('x_cards', day)
+        self.assertFalse(any('post' in w for w in day['watch']))
+
+    def test_post_sends_card_with_local_images_and_same_lines(self):
         self.ingest()
         _, plain = self.call('/api/report?date=2026-11-02')
-        self.switch(True)
-        self.m.fetch_media_later = lambda srcs: None  # no network in tests
+        fetched = []
+        self.m.fetch_media_later = fetched.extend
         self.ingest(watch=self.x_watch())
         _, rep = self.call('/news/api/report?date=2026-11-02')
         w = rep['sections'][0]
@@ -271,12 +269,11 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(x['post']['quote']['text'], 'quoted\ntext')
         self.assertNotIn('card', rep['sections'][1])
         _, day = self.call('/api/day?date=2026-11-02')
-        self.assertTrue(day['x_cards'])
+        self.assertNotIn('x_cards', day)
         self.assertEqual(day['watch'][0]['post'], x['post'])
+        self.assertIn(self.POST['avatar'], fetched)  # the box fetches the images in the background after a save
 
     def test_media_is_fetched_once_kept_and_served_locally(self):
-        self.switch(True)
-        self.m.fetch_media_later = lambda srcs: None
         self.ingest(watch=self.x_watch())
         asked = []
         jpeg = b'\xff\xd8\xff\xe0' + b'0' * 100

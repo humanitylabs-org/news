@@ -245,7 +245,7 @@ def report(args):
         return out  # nothing collected for that day: the report falls back to its own copy
     watch, news = served(rec)
     common = {'link': LINK, 'final': bool(rec.get('final', True)), 'wait': False, 'updated': int(rec.get('updated') or 0)}
-    cards = switch_on('x-cards') and any(w.get('post') for w in watch)
+    cards = any(w.get('post') for w in watch)
     out['sections'] = [
         {'id': 'news.watch', 'title': 'Watch list', 'lines': watch_lines(watch), 'order': 30, **common},
         {'id': 'news.headlines', 'title': 'News', 'lines': news_lines(news, rec.get('news_status') or {}), 'order': 31, **common},
@@ -290,16 +290,13 @@ def day_view(args, reply=False):
     if not rec:
         return {'date': day, 'days': days, 'found': False, 'watch': [], 'news': [], 'gap': '', 'updated': None}
     watch, news = served(rec)
-    cards = switch_on('x-cards')
-    watch = [({**x, 'post': local_post(x['post'])} if cards else {k: v for k, v in x.items() if k != 'post'})
-             if x.get('post') else x for x in watch]
+    watch = [{**x, 'post': local_post(x['post'])} if x.get('post') else x for x in watch]
     if reply:  # the screen's Reply button needs each story's draft ready before the tap (no fetch in the click)
         watch = [{**x, 'reply': reply_context(day, 'watch', x)} for x in watch]
         news = [{**x, 'reply': reply_context(day, 'news', x)} for x in news]
     return {'date': day, 'days': days, 'found': True, 'watch': watch, 'news': news,
             'gap': gap_line(rec.get('news_status') or {}), 'news_status': rec.get('news_status') or {},
-            'candidates': rec.get('candidates') or {}, 'updated': rec.get('updated'), 'final': bool(rec.get('final', True)),
-            **({'x_cards': True} if cards else {})}
+            'candidates': rec.get('candidates') or {}, 'updated': rec.get('updated'), 'final': bool(rec.get('final', True))}
 
 
 def sources():
@@ -344,9 +341,9 @@ def _watch(x):
     return out
 
 
-# ---------------------------------------------------------------- X posts (switch x-cards, news#5)
+# ---------------------------------------------------------------- X posts as cards (news#5)
 # The collector may send the X post behind a watch item as `post`. It is always stored (checked, bad parts dropped,
-# never a 400); only with the switch on is it drawn (screen card, report `xposts` card) and are its images fetched.
+# never a 400) and drawn (screen card, report `xposts` card).
 # Images are fetched by the box once and served from /api/media/<sha>, so reading never contacts X.
 
 MEDIA_HOSTS = {'pbs.twimg.com', 'video.twimg.com'}
@@ -551,8 +548,7 @@ def ingest(body):
         if isinstance(body.get('sources'), dict):
             src = {k: [_source(x) for x in (body['sources'].get(k) or [])[:200]] for k in ('watch', 'news')}
             _write(DATA / 'sources.json', {'updated': int(time.time()), **src})
-    if switch_on('x-cards'):
-        fetch_media_later(images)  # once, in the background; /api/media fetches any still missing on first read
+    fetch_media_later(images)  # once, in the background; /api/media fetches any still missing on first read
     return {'ok': True, 'date': day, 'watch': len(kept_w), 'news': len(kept_n), 'dropped': rec['dropped']}
 
 
@@ -755,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, freshness(query))
             m = re.fullmatch(r'/api/media/([0-9a-f]{64})', path)
             if m:
-                got = fetch_media(m[1]) if switch_on('x-cards') else None
+                got = fetch_media(m[1])
                 if not got:
                     return self.send(404, {'error': 'No such image.'})
                 return self.send_image(*got)
@@ -811,13 +807,7 @@ import threading as _sw_threading
 from pathlib import Path as _SwPath
 from urllib.parse import urlsplit as _sw_urlsplit
 
-SWITCHES = [
-    {'id': 'x-cards', 'name': 'X posts as cards',
-     'description': 'Watch list items from X look like the post on X: avatar, name, @handle, date, the whole text with its '
-                    'line breaks, the photo and a quoted post inside. Images are kept on your Wizard, so reading sends '
-                    'nothing to X. Also gives the Morning Report its X cards.',
-     'default': False, 'issues': ['humanitylabs-org/news#5']},
-]
+SWITCHES = []
 _SW_CONTRACT = 'wizard.app-switches/1'
 _SW_ROUTE = _sw_re.compile(r'(?:/[a-z0-9][a-z0-9-]{0,62})?/api/switches/?')
 _SW_LOCAL = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
@@ -948,6 +938,21 @@ def wizard_switches_install(handler_cls):
 wizard_switches_install(Handler)
 
 
+def drop_retired_switches(retired=('x-cards',)):
+    """Forget switches that became always on (x-cards, news#5), so no stale value stays in switches.json."""
+    saved = _sw_saved()
+    if any(k in saved for k in retired):
+        with _sw_lock:
+            f = _sw_file()
+            tmp = f.with_name(f.name + '.tmp')
+            tmp.write_text(_sw_json.dumps({k: v for k, v in saved.items() if k not in retired}))
+            _sw_os.replace(tmp, f)
+
+
 if __name__ == '__main__':
     DATA.mkdir(parents=True, exist_ok=True)
+    try:
+        drop_retired_switches()
+    except OSError:
+        pass
     ThreadingHTTPServer((os.environ.get('BIND', '0.0.0.0'), PORT), Handler).serve_forever()
