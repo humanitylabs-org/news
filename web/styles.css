@@ -24,6 +24,26 @@ html[data-presentation="immersive"] .nw-bar { padding-top: calc(var(--wz-space-2
 .nw-quote { font-size: 0.9062rem; color: var(--ink); }
 .nw-why { margin: 6px 0 0; font-size: 0.8125rem; font-style: italic; line-height: 1.4; color: var(--ink-3); }
 .nw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 0.78125rem; color: var(--ink-3); }
+/* X posts as cards (switch x-cards): 1px soft border, 12px radius, 12px padding; the quoted post nested and smaller. */
+.nw-x { margin: 4px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); min-width: 0; }
+.nw-x-quote { margin-top: 10px; padding: 10px; font-size: 0.875rem; }
+.nw-x-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nw-x-av { flex: none; display: inline-grid; place-items: center; border-radius: 50%; object-fit: cover; background: var(--line);
+  color: var(--ink-2); font-weight: 700; overflow: hidden; }
+.nw-x-av-28 { width: 28px; height: 28px; font-size: 0.8125rem; }
+.nw-x-av-20 { width: 20px; height: 20px; font-size: 0.6875rem; }
+.nw-x-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; line-height: 1.25; }
+.nw-x-name { font-size: 0.9375rem; font-weight: 750; color: var(--ink); overflow-wrap: anywhere; }
+.nw-x-quote .nw-x-name { font-size: 0.875rem; }
+.nw-x-handle { font-size: 0.8125rem; color: var(--ink-3); overflow-wrap: anywhere; }
+.nw-x-text { margin: 8px 0 0; font-size: 0.9375rem; line-height: 1.45; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nw-x-quote .nw-x-text { margin-top: 6px; font-size: 0.875rem; }
+.nw-x-link { color: var(--accent); text-decoration: none; }
+.nw-x-link:hover { text-decoration: underline; }
+.nw-x-media { position: relative; display: block; margin-top: 10px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.nw-x-media img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: cover; }
+.nw-x-video::after { content: '▶'; position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; display: grid; place-items: center;
+  border-radius: 50%; background: color-mix(in srgb, var(--ink) 55%, transparent); color: var(--fill); font-size: 1.1rem; }
 .nw-link { color: var(--accent); font-weight: 600; text-decoration: none; }
 .nw-link:hover { text-decoration: underline; }
 /* Reply: the kit's secondary button, compact beside the links on desktop, thumb-sized on touch (below). */

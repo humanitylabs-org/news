@@ -65,14 +65,93 @@ function replyButton(ctx) {
 
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
+// X posts as cards (switch x-cards, news#5): the post as it looks on X. Images come only from this box
+// (/news/api/media/<sha>), never from x.com or twimg.com.
+const localImg = u => (typeof u === 'string' && /^\/news\/api\/media\/[0-9a-f]{64}$/.test(u)) ? u : '';
+function postDate(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d)) return '';
+  const s = d.getDate() + ' ' + d.toLocaleDateString('en-GB', { month: 'short' });
+  return d.getFullYear() === new Date().getFullYear() ? s : s + ' ' + d.getFullYear();
+}
+function linked(text) {
+  const frag = document.createDocumentFragment();
+  for (const part of String(text || '').split(/(https?:\/\/[^\s]+)/)) {
+    const m = /^(https?:\/\/\S+?)([).,;:!?'"”’]*)$/.exec(part);
+    const href = m && safeUrl(m[1]);
+    if (!href) { frag.append(part); continue; }
+    const a = document.createElement('a');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'nw-x-link';
+    a.textContent = m[1].replace(/^https?:\/\/(www\.)?/, '');
+    frag.append(a, m[2]);
+  }
+  return frag;
+}
+function avatar(p, size) {
+  const src = localImg(p.avatar);
+  const letter = document.createElement('span');
+  letter.className = 'nw-x-av nw-x-av-' + size; letter.setAttribute('aria-hidden', 'true');
+  letter.textContent = (p.name || p.handle || '?').trim().charAt(0).toUpperCase();
+  if (!src) return letter;
+  const img = document.createElement('img');
+  img.className = 'nw-x-av nw-x-av-' + size; img.alt = ''; img.src = src; img.loading = 'lazy'; img.decoding = 'async';
+  img.width = img.height = size;
+  img.onerror = () => img.replaceWith(letter);
+  return img;
+}
+function postHead(p, size) {
+  const head = document.createElement('div'); head.className = 'nw-x-head';
+  const who = document.createElement('div'); who.className = 'nw-x-who';
+  const name = document.createElement('strong'); name.className = 'nw-x-name'; name.textContent = p.name || p.handle;
+  const meta = document.createElement('span'); meta.className = 'nw-x-handle';
+  meta.textContent = [p.handle ? '@' + p.handle : '', postDate(p.date)].filter(Boolean).join(' · ');
+  who.append(name, meta); head.append(avatar(p, size), who);
+  return head;
+}
+function postMedia(p, url) {
+  const photo = (p.photos || []).find(x => localImg(x.url));
+  const video = !photo && (p.videos || []).find(x => localImg(x.thumb));
+  const src = photo ? photo.url : video ? video.thumb : '';
+  if (!src) return document.createTextNode('');
+  const href = safeUrl(p.url || url);
+  const box = document.createElement(href ? 'a' : 'div'); box.className = 'nw-x-media' + (video ? ' nw-x-video' : '');
+  if (href) { box.href = href; box.target = '_blank'; box.rel = 'noopener noreferrer'; box.setAttribute('aria-label', 'Open the post'); }
+  const img = document.createElement('img'); img.src = src; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+  const m = photo || video;
+  if (m.w > 0 && m.h > 0) { img.width = m.w; img.height = m.h; }
+  img.onerror = () => box.remove();
+  box.append(img);
+  return box;
+}
+function xCard(w) {
+  const p = w.post, card = document.createElement('article'); card.className = 'nw-x';
+  const text = document.createElement('p'); text.className = 'nw-x-text'; text.append(linked(p.text));
+  card.append(postHead(p, 28));
+  if (p.text) card.append(text);
+  card.append(postMedia(p, w.url));
+  if (p.quote) {
+    const q = p.quote, box = document.createElement('div'); box.className = 'nw-x nw-x-quote';
+    const qt = document.createElement('p'); qt.className = 'nw-x-text'; qt.append(linked(q.text));
+    box.append(postHead(q, 20));
+    if (q.text) box.append(qt);
+    box.append(postMedia(q, q.url));
+    card.append(box);
+  }
+  return card;
+}
+
 function drawWatch(items) {
   const list = el('watch'); list.replaceChildren();
   for (const w of items) {
     const li = document.createElement('li'); li.className = 'nw-item';
     const head = document.createElement('div'); head.className = 'nw-src-name'; head.textContent = w.source;
-    const p = document.createElement('p'); p.className = w.verbatim ? 'nw-text nw-quote' : 'nw-text';
-    p.textContent = w.verbatim ? '“' + w.text + '”' : w.text;
-    li.append(head, p);
+    if (w.post && (w.post.name || w.post.handle)) {
+      li.append(head, xCard(w));
+    } else {
+      const p = document.createElement('p'); p.className = w.verbatim ? 'nw-text nw-quote' : 'nw-text';
+      p.textContent = w.verbatim ? '“' + w.text + '”' : w.text;
+      li.append(head, p);
+    }
     if (w.why) { const why = document.createElement('p'); why.className = 'nw-why'; why.textContent = 'Why it matters: ' + w.why.replace(/\.$/, '') + '.'; li.append(why); }
     const meta = document.createElement('div'); meta.className = 'nw-meta';
     meta.append(link(w.url, 'Open ' + (hostOf(w.url) || 'source') + ' ↗'), replyButton(w.reply));
@@ -159,7 +238,7 @@ el('newer').onclick = () => { const i = days.indexOf(current); if (i > 0) load(d
 el('pick').onchange = (e) => load(e.target.value, true);
 
 if (window.WizardApp && WizardApp.version === 1) {
-  WizardApp.ready({ name: 'news', version: '0.1.3' });
+  WizardApp.ready({ name: 'news', version: '0.1.5' });
   // Back steps from an older day to the latest day, then leaves (the shell owns the root).
   WizardApp.back.register({ canGoBack: () => days.length > 0 && current !== days[0], back: () => { load(days[0], true); return true; } });
 } else {

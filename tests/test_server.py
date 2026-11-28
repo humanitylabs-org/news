@@ -65,8 +65,12 @@ class NewsTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
+        import shutil
         for p in Path(self.tmp.name).rglob('*.json'):
             p.unlink()
+        shutil.rmtree(Path(self.tmp.name) / 'media', ignore_errors=True)
+        later = self.m.fetch_media_later
+        self.addCleanup(setattr, self.m, 'fetch_media_later', later)
 
     def call(self, path, body=None, headers=None):
         req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', method='GET' if body is None else 'POST',
@@ -193,6 +197,127 @@ class NewsTests(unittest.TestCase):
         _, r = self.call('/mcp', {'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'news_today', 'arguments': {'date': '2026-11-02'}}})
         self.assertNotIn('reply', r['result']['structuredContent']['watch'][0])
         self.assertTrue(re.fullmatch(r'News: .{1,80}', w['title']))
+
+    # ---- X posts as cards (switch x-cards, news#5)
+    POST = {'name': 'Teknium', 'handle': 'Teknium', 'avatar': 'https://pbs.twimg.com/profile_images/1/a_200x200.jpg',
+            'url': 'https://x.com/Teknium/status/2116959423117857026', 'date': '2026-11-27T18:10:06Z',
+            'text': 'First line\n\nSecond line https://example.org/x', 'extra': 'dropped',
+            'photos': [{'url': 'https://pbs.twimg.com/media/AAA.jpg?name=orig', 'w': 1179, 'h': 1967},
+                       {'url': 'https://evil.example/b.jpg', 'w': 1, 'h': 1}] + [{'url': f'https://pbs.twimg.com/media/P{i}?format=png&name=orig'} for i in range(6)],
+            'videos': [{'thumb': 'https://pbs.twimg.com/ext_tw_video_thumb/1/pu/img/v.jpg', 'w': 0, 'h': 0}, {'thumb': 'https://pbs.twimg.com/x/2.jpg'}],
+            'quote': {'name': 'Alex C.', 'handle': '@alexc', 'avatar': 'http://pbs.twimg.com/insecure.jpg', 'text': 'quoted\ntext',
+                      'url': 'https://x.com/alexc/status/1', 'photos': [], 'quote': {'name': 'deeper', 'handle': 'd', 'text': 'no'}}}
+
+    def x_watch(self, post=None):
+        return [dict(WATCH[0], text='First line Second line ↳ Alex C. (@alexc): quoted text', post=post or self.POST), WATCH[1]]
+
+    def switch(self, on):
+        (Path(self.tmp.name) / 'switches.json').write_text(json.dumps({'x-cards': on}))
+
+    def test_post_is_kept_checked_and_capped(self):
+        self.assertEqual(self.ingest(watch=self.x_watch())[0], 200)
+        rec = json.loads((Path(self.tmp.name) / 'days' / '2026-11-02.json').read_text())
+        post = rec['watch'][0]['post']
+        self.assertNotIn('extra', post)
+        self.assertEqual(post['text'], 'First line\n\nSecond line https://example.org/x')
+        self.assertEqual(len(post['photos']), 4)
+        self.assertTrue(all(x['url'].startswith('https://pbs.twimg.com/') for x in post['photos']))
+        self.assertEqual(len(post['videos']), 1)
+        self.assertEqual((post['quote']['handle'], post['quote']['avatar'], post['quote']['text']), ('alexc', '', 'quoted\ntext'))
+        self.assertNotIn('quote', post['quote'])
+        self.assertNotIn('post', rec['watch'][1])
+        # A broken post never breaks the day: it is dropped, the item stays.
+        code, out = self.ingest(watch=[dict(WATCH[0], post={'name': 5, 'photos': 'x'}), dict(WATCH[1], post='nope')])
+        self.assertEqual((code, out['watch']), (200, 2))
+        rec = json.loads((Path(self.tmp.name) / 'days' / '2026-11-02.json').read_text())
+        self.assertFalse(any('post' in w for w in rec['watch']))
+
+    def test_switch_off_changes_nothing(self):
+        self.ingest()
+        _, before = self.call('/api/report?date=2026-11-02')
+        _, day_before = self.call('/api/day?date=2026-11-02')
+        self.ingest(watch=[dict(w, post=self.POST) if i == 0 else w for i, w in enumerate(WATCH)])
+        _, after = self.call('/api/report?date=2026-11-02')
+        _, day = self.call('/api/day?date=2026-11-02')
+        self.assertEqual([{k: v for k, v in s.items() if k != 'updated'} for s in after['sections']],
+                         [{k: v for k, v in s.items() if k != 'updated'} for s in before['sections']])
+        self.assertNotIn('card', after['sections'][0])
+        self.assertNotIn('post', day['watch'][0])
+        self.assertNotIn('x_cards', day)
+        self.assertEqual(day['watch'], day_before['watch'])
+        sha = self.m.media_sha(self.POST['avatar'])
+        self.assertEqual(self.call('/api/media/' + sha)[0], 404)
+        self.assertFalse(list((Path(self.tmp.name) / 'media').glob('*.type')))
+
+    def test_switch_on_sends_card_with_local_images_and_same_lines(self):
+        self.ingest()
+        _, plain = self.call('/api/report?date=2026-11-02')
+        self.switch(True)
+        self.m.fetch_media_later = lambda srcs: None  # no network in tests
+        self.ingest(watch=self.x_watch())
+        _, rep = self.call('/news/api/report?date=2026-11-02')
+        w = rep['sections'][0]
+        self.assertEqual(w['lines'][1:], plain['sections'][0]['lines'][1:])
+        self.assertEqual(w['lines'][0], '- **Pieter Levels:** “First line Second line ↳ Alex C. (@alexc): quoted text” [source](https://x.com/levelsio/status/2116959423117857026)')
+        card = w['card']
+        self.assertEqual((card['kind'], card['v'], [i['type'] for i in card['items']]), ('xposts', 1, ['x', 'text']))
+        x, t = card['items']
+        self.assertEqual((x['source'], x['url'], x['why']), ('Pieter Levels', WATCH[0]['url'], WATCH[0]['why']))
+        self.assertEqual((t['source'], t['text'], t['why']), ('Derek Sivers', WATCH[1]['text'], ''))
+        blob = json.dumps(card)
+        self.assertNotIn('twimg.com', blob)
+        self.assertRegex(x['post']['avatar'], r'^/news/api/media/[0-9a-f]{64}$')
+        self.assertEqual(len(x['post']['photos']), 4)
+        self.assertEqual(x['post']['quote']['text'], 'quoted\ntext')
+        self.assertNotIn('card', rep['sections'][1])
+        _, day = self.call('/api/day?date=2026-11-02')
+        self.assertTrue(day['x_cards'])
+        self.assertEqual(day['watch'][0]['post'], x['post'])
+
+    def test_media_is_fetched_once_kept_and_served_locally(self):
+        self.switch(True)
+        self.m.fetch_media_later = lambda srcs: None
+        self.ingest(watch=self.x_watch())
+        asked = []
+        jpeg = b'\xff\xd8\xff\xe0' + b'0' * 100
+
+        class Resp:
+            def __init__(self, url): self.url = url
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def geturl(self): return self.url
+            def read(self, n): return jpeg if 'media/AAA' in self.url or 'profile_images' in self.url else b'<html>'
+
+        class Opener:
+            def open(self, req, timeout=0):
+                asked.append(req.full_url)
+                return Resp(req.full_url)
+        real = self.m.urllib.request.build_opener
+        self.m.urllib.request.build_opener = lambda *a: Opener()
+        try:
+            photo = self.m.MEDIA_PATH + self.m.media_sha(self.POST['photos'][0]['url'])
+            for _ in range(2):
+                req = urllib.request.Request(f'http://127.0.0.1:{self.port}{photo}')
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    self.assertEqual((r.status, r.headers['Content-Type'], r.read()), (200, 'image/jpeg', jpeg))
+            self.assertEqual(asked, ['https://pbs.twimg.com/media/AAA?format=jpg&name=medium'])  # once, <=1200px JPEG
+            not_image = self.m.MEDIA_PATH + self.m.media_sha('https://pbs.twimg.com/media/P0?format=png&name=orig')
+            self.assertEqual(self.call(not_image.removeprefix('/news'))[0], 404)
+            self.assertEqual(self.call('/api/media/' + 'a' * 64)[0], 404)  # unknown: never fetched
+            self.assertEqual(len(asked), 3)
+        finally:
+            self.m.urllib.request.build_opener = real
+
+    def test_screen_draws_x_card(self):
+        js = (ROOT / 'web' / 'app.js').read_text()
+        css = (ROOT / 'web' / 'styles.css').read_text()
+        for needle in ('function xCard(', "postHead(p, 28)", "postHead(q, 20)", '/^\\/news\\/api\\/media\\/[0-9a-f]{64}$/'):
+            self.assertIn(needle, js)
+        self.assertIn('white-space: pre-wrap', css)
+        self.assertIn('max-height: 260px', css)
+        import re
+        block = css[css.index('/* X posts as cards'):css.index('.nw-link {')]
+        self.assertFalse(re.search(r'#[0-9a-fA-F]{3,8}\b|rgba?\(', block), 'kit variables only')
 
 
 if __name__ == '__main__':

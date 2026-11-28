@@ -25,6 +25,7 @@ import os
 import re
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
@@ -244,10 +245,13 @@ def report(args):
         return out  # nothing collected for that day: the report falls back to its own copy
     watch, news = served(rec)
     common = {'link': LINK, 'final': bool(rec.get('final', True)), 'wait': False, 'updated': int(rec.get('updated') or 0)}
+    cards = switch_on('x-cards') and any(w.get('post') for w in watch)
     out['sections'] = [
         {'id': 'news.watch', 'title': 'Watch list', 'lines': watch_lines(watch), 'order': 30, **common},
         {'id': 'news.headlines', 'title': 'News', 'lines': news_lines(news, rec.get('news_status') or {}), 'order': 31, **common},
     ]
+    if cards:  # lines stay as they are, for readers without cards (chats, PDF fallback, older Morning Report)
+        out['sections'][0]['card'] = xposts_card(watch)
     return out
 
 
@@ -286,12 +290,16 @@ def day_view(args, reply=False):
     if not rec:
         return {'date': day, 'days': days, 'found': False, 'watch': [], 'news': [], 'gap': '', 'updated': None}
     watch, news = served(rec)
+    cards = switch_on('x-cards')
+    watch = [({**x, 'post': local_post(x['post'])} if cards else {k: v for k, v in x.items() if k != 'post'})
+             if x.get('post') else x for x in watch]
     if reply:  # the screen's Reply button needs each story's draft ready before the tap (no fetch in the click)
         watch = [{**x, 'reply': reply_context(day, 'watch', x)} for x in watch]
         news = [{**x, 'reply': reply_context(day, 'news', x)} for x in news]
     return {'date': day, 'days': days, 'found': True, 'watch': watch, 'news': news,
             'gap': gap_line(rec.get('news_status') or {}), 'news_status': rec.get('news_status') or {},
-            'candidates': rec.get('candidates') or {}, 'updated': rec.get('updated'), 'final': bool(rec.get('final', True))}
+            'candidates': rec.get('candidates') or {}, 'updated': rec.get('updated'), 'final': bool(rec.get('final', True)),
+            **({'x_cards': True} if cards else {})}
 
 
 def sources():
@@ -328,8 +336,176 @@ def _url(value, field='url'):
 def _watch(x):
     if not isinstance(x, dict) or not isinstance(x.get('verbatim'), bool):
         raise Problem(400, 'Each watch item needs source, url, verbatim, text and why.')
-    return {'source': _s(x.get('source'), 120, 'source'), 'url': _url(x.get('url')), 'verbatim': x['verbatim'],
-            'text': _s(x.get('text'), 6000, 'text'), 'why': _s(x.get('why') or '', 400, 'why', required=False)}
+    out = {'source': _s(x.get('source'), 120, 'source'), 'url': _url(x.get('url')), 'verbatim': x['verbatim'],
+           'text': _s(x.get('text'), 6000, 'text'), 'why': _s(x.get('why') or '', 400, 'why', required=False)}
+    post = clean_post(x.get('post'))
+    if post:
+        out['post'] = post
+    return out
+
+
+# ---------------------------------------------------------------- X posts (switch x-cards, news#5)
+# The collector may send the X post behind a watch item as `post`. It is always stored (checked, bad parts dropped,
+# never a 400); only with the switch on is it drawn (screen card, report `xposts` card) and are its images fetched.
+# Images are fetched by the box once and served from /api/media/<sha>, so reading never contacts X.
+
+MEDIA_HOSTS = {'pbs.twimg.com', 'video.twimg.com'}
+POST_HOSTS = {'x.com', 'twitter.com', 'mobile.twitter.com', 'www.x.com', 'www.twitter.com'}
+MEDIA_PATH = PREFIX + '/api/media/'
+MAX_PHOTOS, MAX_VIDEOS, MAX_IMAGE = 4, 1, 8_000_000
+IMAGE_KINDS = {b'\xff\xd8\xff': 'image/jpeg', b'\x89PNG\r\n\x1a\n': 'image/png', b'GIF87a': 'image/gif', b'GIF89a': 'image/gif'}
+
+
+def _text(value, limit):
+    return value[:limit] if isinstance(value, str) else ''
+
+
+def _media_url(value):
+    if not isinstance(value, str) or len(value) > 1000 or not re.fullmatch(r'https://[^\s<>"\\]+', value):
+        return ''
+    p = urlsplit(value)
+    return value if p.hostname in MEDIA_HOSTS and not p.port and not p.username else ''
+
+
+def _dim(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20000 else 0
+
+
+def clean_post(p, depth=0):
+    """Keep only what the X card draws, capped; drop anything else (wrong hosts, extra keys, deeper quotes)."""
+    if not isinstance(p, dict):
+        return None
+    url = p.get('url') if isinstance(p.get('url'), str) and len(p['url']) <= 2000 else ''
+    if url and not (re.fullmatch(r'https://[^\s<>"\\]+', url) and urlsplit(url).hostname in POST_HOSTS):
+        url = ''
+    handle = p.get('handle') if isinstance(p.get('handle'), str) else ''
+    handle = handle.lstrip('@') if re.fullmatch(r'@?[A-Za-z0-9_]{1,50}', handle) else ''
+    date = p.get('date') if isinstance(p.get('date'), str) else ''
+    try:
+        dt.datetime.fromisoformat(date.replace('Z', '+00:00'))
+    except ValueError:
+        date = ''
+    out = {'name': clean_spaces(_text(p.get('name'), 120)), 'handle': handle, 'avatar': _media_url(p.get('avatar')),
+           'url': url, 'date': date[:40], 'text': _text(p.get('text'), 25000).replace('\r\n', '\n'),
+           'photos': [{'url': _media_url(x['url']), 'w': _dim(x.get('w')), 'h': _dim(x.get('h'))}
+                      for x in (p.get('photos') if isinstance(p.get('photos'), list) else [])[:20]
+                      if isinstance(x, dict) and _media_url(x.get('url'))][:MAX_PHOTOS],
+           'videos': [{'thumb': _media_url(x['thumb']), 'w': _dim(x.get('w')), 'h': _dim(x.get('h'))}
+                      for x in (p.get('videos') if isinstance(p.get('videos'), list) else [])[:20]
+                      if isinstance(x, dict) and _media_url(x.get('thumb'))][:MAX_VIDEOS]}
+    if not (out['name'] or out['handle']) or not (out['text'].strip() or out['photos'] or out['videos']):
+        return None
+    if depth == 0:
+        quote = clean_post(p.get('quote'), 1)
+        if quote:
+            out['quote'] = quote
+    return out
+
+
+def fetch_urls(src):
+    """What the box downloads: X photos as twimg's own JPEG rendition at most 1200 px wide (name=medium; small,
+    at most 680 px, if medium is missing). Avatars are already small and are fetched as sent."""
+    p = urlsplit(src)
+    if p.hostname == 'pbs.twimg.com' and (p.path.startswith('/media/') or '_thumb/' in p.path):
+        path = re.sub(r'\.(jpe?g|png|webp|gif)$', '', p.path, flags=re.I)
+        sized = [urlunsplit(('https', p.netloc, path, f'format=jpg&name={n}', '')) for n in ('medium', 'small')]
+        return sized + ([src] if '_thumb/' in p.path else [])  # a video still is never larger than the video
+    return [src]
+
+
+class _MediaRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # follow only to X's own media hosts
+        return super().redirect_request(req, fp, code, msg, headers, newurl) if _media_url(newurl) else None
+
+
+def media_sha(src):
+    return hashlib.sha256(src.encode()).hexdigest()
+
+
+def post_images(post):
+    for p in (post, post.get('quote')):
+        if p:
+            yield from [p['avatar']] if p.get('avatar') else []
+            yield from (x['url'] for x in p.get('photos') or [])
+            yield from (x['thumb'] for x in p.get('videos') or [])
+
+
+def media_index():
+    return _read(DATA / 'media' / 'index.json', {})
+
+
+def remember_media(items):
+    """Record which image URLs stored posts use (no network): only these can ever be fetched by /api/media."""
+    srcs = {src for x in items if x.get('post') for src in post_images(x['post'])}
+    if not srcs:
+        return []
+    idx = media_index()
+    new = {media_sha(s): s for s in srcs if media_sha(s) not in idx}
+    if new:
+        _write(DATA / 'media' / 'index.json', {**idx, **new})
+    return sorted(srcs)
+
+
+def fetch_media(sha):
+    """Download one known image once (a real JPEG/PNG/GIF, size-capped). Returns (bytes, type) or None."""
+    src = media_index().get(sha)
+    if not src:
+        return None
+    path, meta = DATA / 'media' / sha, DATA / 'media' / (sha + '.type')
+    if path.is_file() and meta.is_file():
+        return path.read_bytes(), meta.read_text()
+    opener = urllib.request.build_opener(_MediaRedirects)
+    for url in fetch_urls(src):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'WizardNews/' + VERSION, 'Accept': 'image/*'})
+            with opener.open(req, timeout=15) as r:
+                if urlsplit(r.geturl()).hostname not in MEDIA_HOSTS:
+                    continue
+                data = r.read(MAX_IMAGE + 1)
+        except (OSError, ValueError):
+            continue
+        kind = next((k for magic, k in IMAGE_KINDS.items() if data.startswith(magic)), '')
+        if not kind or len(data) > MAX_IMAGE:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f'{sha}.{threading.get_ident()}.tmp')
+        tmp.write_bytes(data); tmp.replace(path)
+        meta.write_text(kind)  # written last: a file counts as stored only once its type is
+        return data, kind
+    return None
+
+
+def fetch_media_later(srcs):
+    def run():
+        for s in srcs:
+            fetch_media(media_sha(s))
+    if srcs:
+        threading.Thread(target=run, daemon=True, name='news-media').start()
+
+
+def local_post(post):
+    """The post as the screen and the report get it: image URLs point at this box only."""
+    def one(p):
+        out = {k: p.get(k, '') for k in ('name', 'handle', 'url', 'date', 'text')}
+        out['avatar'] = MEDIA_PATH + media_sha(p['avatar']) if p.get('avatar') else ''
+        out['photos'] = [{'url': MEDIA_PATH + media_sha(x['url']), 'w': x.get('w', 0), 'h': x.get('h', 0)} for x in p.get('photos') or []]
+        out['videos'] = [{'thumb': MEDIA_PATH + media_sha(x['thumb']), 'w': x.get('w', 0), 'h': x.get('h', 0)} for x in p.get('videos') or []]
+        return out
+    out = one(post)
+    if post.get('quote'):
+        out['quote'] = one(post['quote'])
+    return out
+
+
+def xposts_card(watch):
+    items = []
+    for w in watch:
+        base = {'source': w['source'], 'url': w['url'], 'why': w.get('why') or ''}
+        if w.get('post'):
+            items.append({'type': 'x', **base, 'post': local_post(w['post'])})
+        else:
+            items.append({'type': 'text', **base, 'text': w['text'], 'verbatim': bool(w.get('verbatim'))})
+    return {'kind': 'xposts', 'v': 1, 'items': items}
 
 
 def _news(x):
@@ -371,9 +547,12 @@ def ingest(body):
                'dropped': (len(watch) - len(kept_w)) + (len(news) - len(kept_n)),
                'final': body.get('final', True) is not False, 'updated': int(time.time())}
         _write(day_file(day), rec)
+        images = remember_media(kept_w)
         if isinstance(body.get('sources'), dict):
             src = {k: [_source(x) for x in (body['sources'].get(k) or [])[:200]] for k in ('watch', 'news')}
             _write(DATA / 'sources.json', {'updated': int(time.time()), **src})
+    if switch_on('x-cards'):
+        fetch_media_later(images)  # once, in the background; /api/media fetches any still missing on first read
     return {'ok': True, 'date': day, 'watch': len(kept_w), 'news': len(kept_n), 'dropped': rec['dropped']}
 
 
@@ -524,6 +703,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(b)
 
+    def send_image(self, data, kind):
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'private, max-age=31536000, immutable')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Security-Policy', "default-src 'none'; sandbox")
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(data)
+
     def route(self):
         p = urlsplit(self.path).path
         return '/' if p == PREFIX else p[len(PREFIX):] if p.startswith(PREFIX + '/') else p
@@ -563,6 +753,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, status())
             if path == '/api/freshness':
                 return self.send(200, freshness(query))
+            m = re.fullmatch(r'/api/media/([0-9a-f]{64})', path)
+            if m:
+                got = fetch_media(m[1]) if switch_on('x-cards') else None
+                if not got:
+                    return self.send(404, {'error': 'No such image.'})
+                return self.send_image(*got)
             if path == '/openapi.json':
                 return self.send(200, (ROOT / 'openapi.json').read_bytes())
             name = 'index.html' if path == '/' else path[1:]
@@ -615,7 +811,13 @@ import threading as _sw_threading
 from pathlib import Path as _SwPath
 from urllib.parse import urlsplit as _sw_urlsplit
 
-SWITCHES = []
+SWITCHES = [
+    {'id': 'x-cards', 'name': 'X posts as cards',
+     'description': 'Watch list items from X look like the post on X: avatar, name, @handle, date, the whole text with its '
+                    'line breaks, the photo and a quoted post inside. Images are kept on your Wizard, so reading sends '
+                    'nothing to X. Also gives the Morning Report its X cards.',
+     'default': False, 'issues': ['humanitylabs-org/news#5']},
+]
 _SW_CONTRACT = 'wizard.app-switches/1'
 _SW_ROUTE = _sw_re.compile(r'(?:/[a-z0-9][a-z0-9-]{0,62})?/api/switches/?')
 _SW_LOCAL = {'localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'}
