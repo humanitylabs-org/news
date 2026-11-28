@@ -159,7 +159,7 @@
     "/api/media/{sha}": {
       "get": {
         "operationId": "media",
-        "summary": "An X post image kept on this box (switch x-cards); 404 when the switch is off or the image is unknown",
+        "summary": "An X post image kept on this box; 404 when the image is unknown",
         "parameters": [
           {
             "name": "sha",

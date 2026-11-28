@@ -65,7 +65,7 @@ function replyButton(ctx) {
 
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
 
-// X posts as cards (switch x-cards, news#5): the post as it looks on X. Images come only from this box
+// X posts as cards (news#5): the post as it looks on X. Images come only from this box
 // (/news/api/media/<sha>), never from x.com or twimg.com.
 const localImg = u => (typeof u === 'string' && /^\/news\/api\/media\/[0-9a-f]{64}$/.test(u)) ? u : '';
 function postDate(iso) {
