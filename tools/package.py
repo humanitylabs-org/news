@@ -32,13 +32,18 @@ subprocess.run(['wam', 'package-inline', str(root)], check=True, stdout=subproce
 p = root / 'runtipi' / 'docker-compose.yml'
 t = p.read_text()
 m = PAT.search(t)
-if not m:
-    raise SystemExit('package template changed: inline payload not found')
-files = json.loads(base64.b64decode(m.group(1)))
-blob = base64.b64encode(zlib.compress(json.dumps(files).encode(), 9)).decode()
-t = t[:m.start()] + f"json.loads(zlib.decompress(base64.b64decode('{blob}')))" + t[m.end():]
+if m:  # older wam: plain base64 payload, compressed here
+    files = json.loads(base64.b64decode(m.group(1)))
+    blob = base64.b64encode(zlib.compress(json.dumps(files).encode(), 9)).decode()
+    t = t[:m.start()] + f"json.loads(zlib.decompress(base64.b64decode('{blob}')))" + t[m.end():]
+    t = t.replace('import base64,json,pathlib,runpy', 'import base64,json,pathlib,runpy,zlib', 1)
+else:  # current wam compresses the payload itself
+    m = ZPAT.search(t)
+    if not m:
+        raise SystemExit('package template changed: inline payload not found')
+    blob = m.group(1)
+    files = json.loads(zlib.decompress(base64.b64decode(blob)))
 swaps = [
-    ('import base64,json,pathlib,runpy', 'import base64,json,pathlib,runpy,zlib'),
     ('    image: python:3.12-alpine\n',
      '    image: python:3.12-alpine@sha256:1b668429b3511ab407d8e00648891631b0b1a4d7e15e3ca70f38ab5b91ad4ab4\n    pids_limit: 64\n'),
     ("      PORT: '8799'\n", f"      PORT: '{PORT}'\n      BIND: 0.0.0.0\n      PYTHONDONTWRITEBYTECODE: '1'\n"),

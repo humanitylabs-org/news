@@ -156,6 +156,36 @@
         }
       }
     },
+    "/api/media/{sha}": {
+      "get": {
+        "operationId": "media",
+        "summary": "An X post image kept on this box (switch x-cards); 404 when the switch is off or the image is unknown",
+        "parameters": [
+          {
+            "name": "sha",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/gif": {}
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/api/ingest": {
       "post": {
         "operationId": "ingest",

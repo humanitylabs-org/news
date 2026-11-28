@@ -13,5 +13,11 @@ being watched; also the Morning Report's Watch list and News sections (`GET /api
   unsent main Chats draft with it attached (`WizardApp.nav.openContextDraft`, payload in each `/api/day` item's
   `reply`); the app never sends anything.
 
+- X posts as cards (switch `news:x-cards`, off by default; humanitylabs-org/news#5): watch items may carry the X
+  `post` behind them (name, @handle, avatar, date, full text, photos, one quoted post). It is always stored; with the
+  switch on the screen draws it like the post on X, `GET /api/report` adds a `card` (`kind: xposts`) to `news.watch`
+  next to the unchanged `lines`, and the box fetches the images once (photos as twimg's JPEG rendition, at most
+  1200 px wide) and serves them from `GET /api/media/<sha>`, so reading the report never contacts X.
+
 Run locally: `DATA_DIR=/tmp/news PORT=8846 BIND=127.0.0.1 python3 app/server.py`. Tests: `python3 -m unittest discover -s tests`.
 Package: `python3 tools/package.py` then `wam check .`.
