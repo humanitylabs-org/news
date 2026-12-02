@@ -2,7 +2,7 @@
 name: news
 description: Use when the owner asks about his Watch list or News, the sources watched for them, or says a story keeps showing up.
 version: 0.1.6
-license: GPL-3.0-only
+license: MIT
 metadata:
   hermes:
     tags: [news, watch-list, morning-report]
