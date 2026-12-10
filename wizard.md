@@ -4,7 +4,7 @@ id: news
 name: News
 type: view
 category: app
-version: 0.1.7
+version: 0.1.8
 summary: Your Watch list and News for the day, the stories your morning report chose with their links, and the sources it watches.
 tags: [data]
 license: MIT
