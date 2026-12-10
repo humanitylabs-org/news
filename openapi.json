@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "News",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "description": "Watch list and News: stored days, report sections, sources and the no-repeat memory. No paid or model calls."
   },
   "paths": {

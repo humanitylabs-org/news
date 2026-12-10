@@ -1,7 +1,7 @@
 ---
 name: news
 description: Use when the owner asks about his Watch list or News, the sources watched for them, or says a story keeps showing up.
-version: 0.1.6
+version: 0.1.7
 license: MIT
 metadata:
   hermes:
